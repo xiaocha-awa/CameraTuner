@@ -169,13 +169,18 @@ public class MainActivity extends Activity {
 
     void buildUi() {
         FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
 
-        // ---- 1) 背景层：渐变 + 模糊光斑 ----
+        // ---- 1+2) 内容宿主层（背景 + 页面，API 33+ 作为液态玻璃 RenderEffect 的零拷贝折射源）----
+        FrameLayout contentHost = new FrameLayout(this);
+        contentHost.setClipChildren(false);
+        contentHost.setClipToPadding(false);
+
         GlassBackground bgView = new GlassBackground(this);
-        root.addView(bgView, new FrameLayout.LayoutParams(
+        contentHost.addView(bgView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ---- 2) 页面容器（背景透明，让背景层透出来）----
         pager = new SwipePager(this);
         pager.setBackgroundColor(0x00000000);
         pager.setPageListener(new SwipePager.OnPageListener() {
@@ -195,25 +200,62 @@ public class MainActivity extends Activity {
                 if (navBar != null) navBar.setScrollOffset(offset);
             }
         });
-        root.addView(pager, new FrameLayout.LayoutParams(
+        final int statusH = getStatusBarHeight();
+        final int fadeH = statusH + dp(44);
+        FrameLayout pagerWrap = new FrameLayout(this) {
+            private final android.graphics.Paint fadePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            {
+                fadePaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+                float r = Math.min(0.85f, (float) statusH / fadeH);
+                fadePaint.setShader(new android.graphics.LinearGradient(
+                        0, 0, 0, fadeH,
+                        new int[]{0xFF000000, 0xCC000000, 0x00000000},
+                        new float[]{0f, r, 1f},
+                        android.graphics.Shader.TileMode.CLAMP));
+            }
+            @Override
+            protected void dispatchDraw(android.graphics.Canvas canvas) {
+                int save = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+                super.dispatchDraw(canvas);
+                canvas.drawRect(0, 0, getWidth(), fadeH, fadePaint);
+                canvas.restoreToCount(save);
+            }
+        };
+        pagerWrap.addView(pager, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        contentHost.addView(pagerWrap, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ---- 3) 液态玻璃导航栏（自绘：边缘光 + 流光 + 可拖动胶囊）----
+        root.addView(contentHost, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // ---- 3) 液态玻璃导航栏 + "+" 快捷操作抽屉（双层物理折射 + 240Hz 弹簧）----
         GlassNavView nav = new GlassNavView(this);
+        nav.setTabIcons(TAB_ICONS);
+        nav.setDrawerActions(
+                new int[]{R.drawable.ic_loop, R.drawable.ic_camera},
+                new String[]{"重启相机", "打开相机"},
+                new int[]{C_TEXT_MAIN, C_ACCENT},
+                new GlassNavView.OnActionListener() {
+                    public void onActionClick(int actionIndex) {
+                        if (actionIndex == 0) {
+                            confirmRestartCamera();
+                        } else if (actionIndex == 1) {
+                            launchCamera();
+                        }
+                    }
+                });
+        nav.attachRenderHost(contentHost);
         nav.setOnTabSelectedListener(new GlassNavView.OnTabSelectedListener() {
             public void onTabSelected(int index, boolean fromDrag) {
                 if (index != currentTab) {
                     switchTab(index, true);
                 } else {
                     updateNav(index);
-                    // 拖动时胶囊可能停在两个 tab 之间。
-                    // 目标页没变时 pager 的 scrollX 已在正位，startScroll 距离为 0
-                    // 不会产生回调，所以胶囊必须自己归位。
                     if (navBar != null) navBar.setCurrentIndex(index, true);
                 }
             }
         });
-        // 胶囊拖动时实时驱动页面
         nav.setOnProgressListener(new GlassNavView.OnProgressListener() {
             public void onProgressChanged(float offset) {
                 if (pager == null || pager.getWidth() <= 0) return;
@@ -223,77 +265,46 @@ public class MainActivity extends Activity {
             }
         });
 
-        LinearLayout itemRow = new LinearLayout(this);
-        itemRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams unusedRow = new LinearLayout.LayoutParams(0, 0);
-
-        int navPad = dp(4);
-        int navTabH = dp(50);
-
-        for (int k = 0; k < 3; k++) {
-            final int idx = k;
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-            item.setClickable(false);
-
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(TAB_ICONS[k]);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(17), dp(17));
-            ip.gravity = Gravity.CENTER_HORIZONTAL;
-            icon.setLayoutParams(ip);
-            item.addView(icon);
-
-            TextView label = new TextView(this);
-            label.setText(TAB_TITLES[k]);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
-            label.setIncludeFontPadding(false);
-            label.setGravity(Gravity.CENTER);
-            label.setSingleLine(true);
-            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp2.gravity = Gravity.CENTER_HORIZONTAL;
-            lp2.topMargin = dp(2);
-            label.setLayoutParams(lp2);
-            item.addView(label);
-
-            navItems[k] = item;
-            navIcons[k] = icon;
-            navLabels[k] = label;
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, navTabH, 1f);
-            itemRow.addView(item, lp);
-        }
-
-        // 把 itemRow 铺到 GlassNavView 内（内缩 PAD=6dp）
-        FrameLayout navWrap = new FrameLayout(this);
-        navWrap.addView(nav, new FrameLayout.LayoutParams(
+        root.addView(nav, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        FrameLayout.LayoutParams rowInNav = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, navTabH);
-        rowInNav.gravity = Gravity.CENTER_VERTICAL;
-        rowInNav.leftMargin = navPad;
-        rowInNav.rightMargin = navPad;
-        navWrap.addView(itemRow, rowInNav);
-        itemRow.setElevation(dp(2));
-
-        // 整个导航栏高度 = tab 高 + 上下 padding
-        int navTotalH = navTabH + navPad * 2;
-
-        int sysNavH = getSystemBarHeight("navigation_bar_height");
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, navTotalH);
-        clp.gravity = Gravity.BOTTOM;
-        clp.leftMargin = dp(45);
-        clp.rightMargin = dp(45);
-        clp.bottomMargin = dp(40);
-        root.addView(navWrap, clp);
 
         navBar = nav;
 
-
         setContentView(root);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (navBar != null && navBar.isDrawerOpen()) {
+            navBar.closeDrawer();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    void confirmRestartCamera() {
+        TunerDialog.create(this)
+                .title("重启相机")
+                .message("将强制结束相机进程，运行中的拍摄会中断。继续？")
+                .negative("取消", null)
+                .positive("重启", new TunerDialog.OnAction() {
+                    public void onClick(TunerDialog d) {
+                        execRootAsync("am force-stop " + CAMERA_PKG, new Runnable() {
+                            public void run() {
+                                Toast.makeText(MainActivity.this, "相机已结束",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
+                })
+                .show();
+    }
+
+    void launchCamera() {
+        try {
+            Intent it = getPackageManager().getLaunchIntentForPackage(CAMERA_PKG);
+            if (it != null) startActivity(it);
+        } catch (Throwable ignored) {}
     }
 
     int getSystemBarHeight(String name) {
@@ -359,12 +370,19 @@ public class MainActivity extends Activity {
     void updateNav(int idx) {
         for (int i = 0; i < 3; i++) {
             boolean sel = (i == idx);
-            navIcons[i].setColorFilter(sel ? C_ACCENT : C_TEXT_SUB);
-            navLabels[i].setTextColor(sel ? C_ACCENT_DK : C_TEXT_SUB);
-            navLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            navItems[i].setBackground(null);
+            if (navIcons[i] != null) {
+                navIcons[i].setColorFilter(C_TEXT_SUB);
+                navIcons[i].animate().scaleX(sel ? 1.12f : 0.94f).scaleY(sel ? 1.12f : 0.94f)
+                        .alpha(sel ? 1.0f : 0.65f).setDuration(180).start();
+            }
+            if (navLabels[i] != null) {
+                navLabels[i].setTextColor(sel ? C_ACCENT_DK : C_TEXT_SUB);
+                navLabels[i].setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            }
+            if (navItems[i] != null) {
+                navItems[i].setBackground(null);
+            }
         }
-        // 胶囊由 pager 滚动驱动，这里不再干预
     }
 
     // ==================== 页面 ====================

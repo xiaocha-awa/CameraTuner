@@ -25,7 +25,7 @@ public class AboutPage {
 
     ScrollView build() {
         ScrollView sv = new ScrollView(a);
-        Ui.customScrollbar(a, sv);
+        sv.setVerticalScrollBarEnabled(false);
         sv.setBackgroundColor(0x00000000);
         sv.setClipToPadding(false);
 
@@ -98,42 +98,35 @@ public class AboutPage {
         });
         c.addView(card1);
 
-        // ===== 作者 =====
-        c.addView(Ui.sectionLabel(a, "作者"));
-        LinearLayout card2 = Ui.card(a);
-        Ui.clickRow(a, card2, "小茶", "酷安主页 · 点击访问", new Runnable() {
-            public void run() { openCoolApk(); }
-        });
-        c.addView(card2);
-
-        // ===== 致谢 =====
-        c.addView(Ui.sectionLabel(a, "致谢"));
-        LinearLayout card3 = Ui.card(a);
-
-        LinearLayout thanksBox = new LinearLayout(a);
-        thanksBox.setOrientation(LinearLayout.VERTICAL);
-        thanksBox.setPadding(a.dp(20), a.dp(18), a.dp(20), a.dp(18));
-
-        TextView thanksText = new TextView(a);
-        thanksText.setText("\u90e8\u5206\u529f\u80fd\u53c2\u8003\u81ea XiaomiCamPort");
-        thanksText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        thanksText.setTextColor(MainActivity.C_TEXT_MAIN);
-        thanksText.setLineSpacing(a.dp(4), 1f);
-        thanksBox.addView(thanksText);
-
-        TextView thanksAuthor = new TextView(a);
-        thanksAuthor.setText("@\u6b6a\u9505\u5305\u8089RoddyWise");
-        thanksAuthor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        thanksAuthor.setTextColor(MainActivity.C_ACCENT);
-        thanksAuthor.setPadding(0, a.dp(6), 0, 0);
-        thanksBox.addView(thanksAuthor);
-
-        card3.addView(thanksBox);
-
-        Ui.divider(a, card3);
-        Ui.infoRow(a, card3, "模块框架", "LSPosed / Vector");
-
-        c.addView(card3);
+        // ===== 开发者 =====
+        c.addView(Ui.sectionLabel(a, "开发者"));
+        LinearLayout cardDev = Ui.card(a);
+        addDevRow(a, cardDev, R.drawable.avatar_xiaocha,
+                "小茶awa", "开发者", "CameraTuner · 核心开发与维护",
+                "https://www.coolapk.com/u/16215423");
+        Ui.divider(a, cardDev);
+        addDevRow(a, cardDev, R.drawable.avatar_moying,
+                "陌影流年", "项目贡献者", null,
+                "https://www.coolapk.com/u/8119946");
+        Ui.divider(a, cardDev);
+        addDevRow(a, cardDev, R.drawable.avatar_roddywise,
+                "歪锅包肉RoddyWise", "功能支持", "为本项目提供焦段重映Hook",
+                "https://www.coolapk.com/u/37695469");
+        Ui.divider(a, cardDev);
+        addDevRow(a, cardDev, R.drawable.avatar_claude,
+                "Claude", "AI 助手", "代码开发与架构设计",
+                "https://claude.com/");
+        Ui.divider(a, cardDev);
+        addDevRow(a, cardDev, R.drawable.avatar_gemini,
+                "Gemini", "AI 助手", "逆向分析与插件适配",
+                "https://gemini.google.com/");
+        Ui.divider(a, cardDev);
+        addDevRow(a, cardDev, R.drawable.avatar_deepseek,
+                "DeepSeek", "AI 助手", "逻辑推理与问题排查",
+                "https://www.deepseek.com/");
+        Ui.divider(a, cardDev);
+        Ui.infoRow(a, cardDev, "模块框架", "LSPosed / Vector");
+        c.addView(cardDev);
 
         // ===== 使用说明（分步）=====
         c.addView(Ui.sectionLabel(a, "使用说明"));
@@ -466,17 +459,126 @@ public class AboutPage {
         }
     }
 
+    private static void addDevRow(final MainActivity a, LinearLayout parent,
+            int avatarRes, String name, String badge, String sub, final String url) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(a.dp(20), a.dp(14), a.dp(20), a.dp(14));
+
+        android.widget.ImageView iv = new android.widget.ImageView(a);
+        int sz = a.dp(38);
+        LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(sz, sz);
+        ivLp.rightMargin = a.dp(14);
+        iv.setLayoutParams(ivLp);
+        try {
+            android.graphics.Bitmap src = android.graphics.BitmapFactory.decodeResource(a.getResources(), avatarRes);
+            if (src != null) {
+                android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(sz, sz, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas cv = new android.graphics.Canvas(out);
+                android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                android.graphics.Bitmap scaled = android.graphics.Bitmap.createScaledBitmap(src, sz, sz, true);
+                p.setShader(new android.graphics.BitmapShader(scaled, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP));
+                float r = a.dp(10);
+                cv.drawRoundRect(new android.graphics.RectF(0f, 0f, sz, sz), r, r, p);
+                iv.setImageBitmap(out);
+            }
+        } catch (Throwable ignored) {}
+        row.addView(iv);
+
+        LinearLayout textCol = new LinearLayout(a);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textCol.setLayoutParams(tcLp);
+
+        LinearLayout topLine = new LinearLayout(a);
+        topLine.setOrientation(LinearLayout.HORIZONTAL);
+        topLine.setGravity(android.view.Gravity.CENTER_VERTICAL);
+
+        TextView tvName = new TextView(a);
+        tvName.setText(name);
+        tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvName.setTextColor(MainActivity.C_TEXT_MAIN);
+        topLine.addView(tvName);
+
+        if (badge != null && !badge.isEmpty()) {
+            TextView tvBadge = new TextView(a);
+            tvBadge.setText(badge);
+            tvBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tvBadge.setTextColor(MainActivity.C_ACCENT);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor((MainActivity.C_ACCENT & 0x00FFFFFF) | 0x1F000000);
+            bg.setCornerRadius(a.dp(99));
+            tvBadge.setBackground(bg);
+            tvBadge.setPadding(a.dp(7), a.dp(2), a.dp(7), a.dp(2));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            bLp.leftMargin = a.dp(8);
+            tvBadge.setLayoutParams(bLp);
+            topLine.addView(tvBadge);
+        }
+        textCol.addView(topLine);
+
+        if (sub != null && !sub.isEmpty()) {
+            TextView tvSub = new TextView(a);
+            tvSub.setText(sub);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvSub.setTextColor(MainActivity.C_TEXT_SUB);
+            tvSub.setPadding(0, a.dp(3), 0, 0);
+            textCol.addView(tvSub);
+        }
+        row.addView(textCol);
+
+        if (url != null && !url.isEmpty()) {
+            TextView arrow = new TextView(a);
+            arrow.setText("›");
+            arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            arrow.setTextColor(MainActivity.C_TEXT_SUB);
+            arrow.setPadding(a.dp(8), 0, 0, 0);
+            row.addView(arrow);
+            row.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    try {
+                        a.startActivity(new android.content.Intent(
+                                android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        parent.addView(row);
+    }
+
     /** 本地兜底更新日志 */
     private static final String LOCAL_CHANGELOG =
-            "v2.0\n"
+            "v3.3\n"
+          + "1. 新增 传奇一瞬启用焦段自定义（支持自由勾选 23 / 35 / 50 / 75 / 120mm 及一键预设）\n"
+          + "2. 新增 智能场景面板实验性开关（解锁拍照 / 录像模式 剪影 / 舞台 / 烟花 / 烟火 面板）\n"
+          + "3. 修复 传奇一瞬镜头卡片串入人像模式与延时摄影面板的问题\n"
+          + "4. 修复 关闭传奇一瞬镜头效果开关时后台仍挂载卡片 Hook 的问题\n"
+          + "5. 优化 弹窗按钮排版与部分功能开关文案\n"
+          + "\n"
+          + "v3.2\n"
+          + "1. 新增 传奇一瞬 23/35/50/75/120mm 五焦段双摄虚化完整适配与专属镜头卡片\n"
+          + "2. 支持 F1.4 ~ F16 实时光圈调节与动态 DUAL_BOKEH / SAT 自动切换\n"
+          + "3. 联动 CameraTuner HAL v1.4，支持 15 Pro 新徕卡经典底层渲染及双摄虚化与传奇色彩双管线共存\n"
+          + "4. 新增 启用HDR强制开启（解锁 关 / 自动 / 强制开启 三态切换）\n"
+          + "5. 修复 拍照闪光灯时机错位\n"
+          + "6. 优化 16 点非线性变焦曲线\n"
+          + "7. 重构 整体界面布局与玻璃显示效果\n"
+          + "8. 新增 功能页顶部实时搜索框\n"
+          + "9. 优化 功能页分类项与部分图标异常\n"
+          + "10. 修复 模块运行状态检测失效\n"
+          + "11. 修复 开发者无法跳转至个人主页\n"
+          + "\n"
+          + "v2.0\n"
           + "1. 修复 2 亿像素模式拍照闪退\n"
           + "2. 新增水印品牌 logo 切换（小米 / 红米 / POCO）\n"
           + "3. 新增 电影模式开关\n"
           + "4. 隐藏 实况运镜\n"
           + "5. 优化 自定义水印设置\n"
           + "6. 优化 焦段重映射逻辑\n"
-          + "\n"
-          + "[本次改动较大 建议重建配置文件]\n"
           + "\n"
           + "v1.9\n"
           + "1. 新增 更多机型适配（目前 11 款）\n"
@@ -941,7 +1043,7 @@ public class AboutPage {
         int maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.55f);
 
         ScrollView sv = new ScrollView(a);
-        Ui.customScrollbar(a, sv);
+        sv.setVerticalScrollBarEnabled(false);
         sv.setPadding(a.dp(16), a.dp(8), a.dp(16), a.dp(4));
         sv.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, maxH));

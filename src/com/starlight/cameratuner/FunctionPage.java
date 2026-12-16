@@ -18,12 +18,13 @@ public class FunctionPage {
     final Map<String, CapsuleSwitch> switches = new LinkedHashMap<>();
     final Map<String, CapsuleSwitch> modeSwitches = new LinkedHashMap<>();
     final Map<String, android.widget.EditText> edits = new LinkedHashMap<>();
+    private TextView legendFocalDescView;
 
     FunctionPage(MainActivity a) { this.a = a; }
 
     ScrollView build() {
         ScrollView sv = new ScrollView(a);
-        Ui.customScrollbar(a, sv);
+        sv.setVerticalScrollBarEnabled(false);
         sv.setBackgroundColor(0x00000000);
         sv.setClipToPadding(false);
 
@@ -33,6 +34,60 @@ public class FunctionPage {
 
         c.addView(Ui.pageTitle(a, "功能"));
 
+        // 搜索框（玻璃胶囊）
+        final LinearLayout searchBox = new LinearLayout(a);
+        searchBox.setOrientation(LinearLayout.HORIZONTAL);
+        searchBox.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable searchBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0x78FFFFFF, 0x48FFFFFF, 0x5EFFFFFF});
+        searchBg.setCornerRadius(a.dp(16));
+        searchBg.setStroke(a.dp(1), 0xE8FFFFFF);
+        searchBox.setBackground(searchBg);
+        searchBox.setPadding(a.dp(14), a.dp(4), a.dp(10), a.dp(4));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, a.dp(42));
+        sblp.bottomMargin = a.dp(8);
+        searchBox.setLayoutParams(sblp);
+
+        android.widget.ImageView searchIcon = new android.widget.ImageView(a);
+        searchIcon.setImageResource(R.drawable.ic_search);
+        searchIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams silp = new LinearLayout.LayoutParams(a.dp(18), a.dp(18));
+        silp.rightMargin = a.dp(8);
+        searchBox.addView(searchIcon, silp);
+
+        final android.widget.EditText searchEt = new android.widget.EditText(a);
+        searchEt.setHint("搜索功能名称或说明...");
+        searchEt.setHintTextColor(0x88666677);
+        searchEt.setTextColor(0xFF1A1A24);
+        searchEt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        searchEt.setBackground(null);
+        searchEt.setSingleLine(true);
+        searchEt.setPadding(0, 0, 0, 0);
+        searchBox.addView(searchEt, new LinearLayout.LayoutParams(
+                0, android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        final TextView clearBtn = new TextView(a);
+        clearBtn.setText("✕");
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clearBtn.setTextColor(MainActivity.C_TEXT_SUB);
+        clearBtn.setPadding(a.dp(8), a.dp(4), a.dp(6), a.dp(4));
+        clearBtn.setVisibility(View.GONE);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { searchEt.setText(""); }
+        });
+        searchBox.addView(clearBtn);
+        c.addView(searchBox);
+
+        final TextView emptyHint = new TextView(a);
+        emptyHint.setText("没有找到匹配的功能");
+        emptyHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        emptyHint.setTextColor(MainActivity.C_TEXT_SUB);
+        emptyHint.setGravity(android.view.Gravity.CENTER);
+        emptyHint.setPadding(0, a.dp(36), 0, a.dp(36));
+        emptyHint.setVisibility(View.GONE);
+
         // 核心功能
         c.addView(Ui.firstSectionLabel(a, "核心功能"));
         LinearLayout card1 = Ui.card(a);
@@ -41,31 +96,42 @@ public class FunctionPage {
         Ui.switchRow(a, card1, "fake.enable", "机型伪装",
                 "让相机认为自己是 18 Pro Max (madrid)", R.drawable.ic_phone, switches);
         Ui.divider(a, card1);
-        Ui.switchRow(a, card1, "caps.force", "传奇一瞬能力门",
-                "如果你不知道这是什么，请勿打开", R.drawable.ic_star, switches);
-        Ui.divider(a, card1);
         Ui.switchRow(a, card1, "cvtype.natural", "原色风格",
-                "顶栏风格多一档「原色」，共三档", R.drawable.ic_camera, switches);
+                "启用原色风格，使用小米原生管线", R.drawable.ic_camera, switches);
         Ui.divider(a, card1);
         Ui.switchRow(a, card1, "opengate.enable", "片门全开",
                 "专业录像可输出 4096×3072 全画幅", R.drawable.ic_film, switches);
-        Ui.divider(a, card1);
-        Ui.switchRow(a, card1, "tilt.switch", "移轴开关",
-                "在相机左上角显示移轴悬浮开关（圆形/平行）", R.drawable.ic_tilt, switches);
-        Ui.divider(a, card1);
-        Ui.switchRow(a, card1, "live.supertele", "动态照片 + 超级长焦",
-                "开着超级长焦也能拍动态照片，两者不再互斥", R.drawable.ic_livephoto, switches);
         Ui.divider(a, card1);
         Ui.switchRow(a, card1, "pixel.fix", "2亿像素闪退修复",
                 "开启后 2 亿像素模式按快门不再闪退（默认开）", R.drawable.ic_pixel, switches);
         Ui.divider(a, card1);
         Ui.switchRow(a, card1, "tone.fix", "调色盘成片修复",
-                "让「原图」档的色盘参数真正作用到成片，不再只有预览生效",
+                "让调色盘效果应用到成片,不再是预览生效",
                 R.drawable.ic_tone, switches);
+        Ui.divider(a, card1);
+        Ui.switchRow(a, card1, "flash.fix", "闪光灯修复",
+                "修复闪光灯无法正常使用",
+                R.drawable.ic_flash, switches);
         c.addView(card1);
 
-        // 传奇色彩
-        c.addView(Ui.sectionLabel(a, "传奇色彩"));
+        // 特色功能
+        c.addView(Ui.sectionLabel(a, "特色功能"));
+        LinearLayout cardFeat = Ui.card(a);
+        Ui.switchRow(a, cardFeat, "live.supertele", "动态照片 + 超级长焦",
+                "开着超级长焦也能拍动态照片，两者不再互斥", R.drawable.ic_livephoto, switches);
+        Ui.divider(a, cardFeat);
+        Ui.switchRow(a, cardFeat, "tilt.switch", "移轴开关",
+                "在相机左上角显示移轴悬浮开关（圆形/平行）", R.drawable.ic_tilt, switches);
+        Ui.divider(a, cardFeat);
+        Ui.switchRow(a, cardFeat, "hdr.force", "启用HDR强制开启",
+                "解锁 HDR 三态切换（关 / 自动 / 强制开启）", R.drawable.ic_hdr, switches);
+        Ui.divider(a, cardFeat);
+        Ui.switchRow(a, cardFeat, "zoom.sound.mute", "禁用变焦刻度音效",
+                "静音轮盘变焦滑动时的哒哒哒刻度声，不影响其他相机音效", R.drawable.ic_zoom_mute, switches);
+        c.addView(cardFeat);
+
+        // 传奇一瞬
+        c.addView(Ui.sectionLabel(a, "传奇一瞬"));
         LinearLayout cardColor = Ui.card(a);
         Ui.switchRow(a, cardColor, "legend.color", "色彩模拟",
                 "让传奇一瞬正常出片", R.drawable.ic_color, switches);
@@ -98,7 +164,8 @@ public class FunctionPage {
                 R.drawable.ic_moon, R.drawable.ic_night};
         for (int i = 0; i < MainActivity.MODE_PRESETS.length; i++) {
             String[] p = MainActivity.MODE_PRESETS[i];
-            if (i > 0) Ui.divider(a, card2);
+            if (p[1].endsWith("MasterLiveModuleEntry")) continue;
+            if (card2.getChildCount() > 0) Ui.divider(a, card2);
             int iconRes = (i < icons.length) ? icons[i] : R.drawable.ic_star;
             Ui.switchRow(a, card2, "mode:" + p[1], p[0], p[2],
                     iconRes, modeSwitches);
@@ -137,6 +204,29 @@ public class FunctionPage {
                 "默认 167（专业模式），一般无需修改", edits);
         c.addView(cardZ);
 
+        // 实用性功能 - 不稳定谨慎使用
+        c.addView(Ui.sectionLabel(a, "实用性功能 - 不稳定谨慎使用"));
+        LinearLayout cardExp = Ui.card(a);
+        Ui.switchRow(a, cardExp, "caps.force", "传奇一瞬镜头效果",
+                "解锁 23/35/50/75/120mm 五档双摄虚化与光圈调节 - 该功能目前仅适配 15 Pro", R.drawable.ic_lens_bokeh, switches);
+        Ui.divider(a, cardExp);
+        addLegendFocalRow(a, cardExp);
+        Ui.divider(a, cardExp);
+        Ui.switchRow(a, cardExp, "legend.bokeh.pipeline", "启用人像双摄管线",
+                "开启后走 15 Pro 人像双摄虚化；关闭后仅保留 UI 面板，底层交由原生或其他模块接管", R.drawable.ic_dual_pipeline, switches);
+        Ui.divider(a, cardExp);
+        Ui.switchRow(a, cardExp, "smart.scene", "智能场景面板",
+                "解锁拍照/录像模式场景面板（剪影/舞台/烟花/烟火）", R.drawable.ic_smart_scene, switches);
+        Ui.divider(a, cardExp);
+        for (String[] p : MainActivity.MODE_PRESETS) {
+            if (p[1].endsWith("MasterLiveModuleEntry")) {
+                Ui.switchRow(a, cardExp, "mode:" + p[1], p[0], p[2],
+                        R.drawable.ic_motion, modeSwitches);
+                break;
+            }
+        }
+        c.addView(cardExp);
+
         // 可见性编辑
         c.addView(Ui.sectionLabel(a, "模式可见性编辑"));
         LinearLayout card4 = Ui.card(a);
@@ -169,11 +259,90 @@ public class FunctionPage {
                 "超广角默认 0。一般无需修改。", edits);
 
         c.addView(cardAdv);
+        c.addView(emptyHint);
 
+        final LinearLayout containerRef = c;
+        searchEt.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase();
+                clearBtn.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+                filterContent(containerRef, searchBox, emptyHint, q);
+            }
+        });
 
         sv.addView(c);
         applyValues();
         return sv;
+    }
+
+    private void filterContent(LinearLayout container, View searchBox, TextView emptyHint, String q) {
+        int visibleCards = 0;
+        View pendingLabel = null;
+        int n = container.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View child = container.getChildAt(i);
+            if (i == 0 || child == searchBox || child == emptyHint) continue;
+            if (child instanceof TextView) {
+                pendingLabel = child;
+                continue;
+            }
+            if (child instanceof LinearLayout) {
+                LinearLayout card = (LinearLayout) child;
+                boolean cardVisible = filterCard(card, q);
+                card.setVisibility(cardVisible ? View.VISIBLE : View.GONE);
+                if (pendingLabel != null) {
+                    pendingLabel.setVisibility(cardVisible ? View.VISIBLE : View.GONE);
+                    pendingLabel = null;
+                }
+                if (cardVisible) visibleCards++;
+            }
+        }
+        emptyHint.setVisibility(!q.isEmpty() && visibleCards == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean filterCard(LinearLayout card, String q) {
+        int count = card.getChildCount();
+        int visibleRows = 0;
+        View lastVisibleRow = null;
+        View pendingDivider = null;
+        for (int i = 0; i < count; i++) {
+            View child = card.getChildAt(i);
+            boolean isDivider = !(child instanceof android.view.ViewGroup)
+                    && child.getLayoutParams() != null
+                    && child.getLayoutParams().height <= a.dp(2);
+            if (isDivider) {
+                child.setVisibility(View.GONE);
+                pendingDivider = child;
+                continue;
+            }
+            boolean match = q.isEmpty() || containsText(child, q);
+            child.setVisibility(match ? View.VISIBLE : View.GONE);
+            if (match) {
+                if (lastVisibleRow != null && pendingDivider != null) {
+                    pendingDivider.setVisibility(View.VISIBLE);
+                }
+                lastVisibleRow = child;
+                pendingDivider = null;
+                visibleRows++;
+            }
+        }
+        return visibleRows > 0;
+    }
+
+    private boolean containsText(View v, String q) {
+        if (v instanceof TextView) {
+            CharSequence t = ((TextView) v).getText();
+            if (t != null && t.toString().toLowerCase().contains(q)) return true;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (containsText(vg.getChildAt(i), q)) return true;
+            }
+        }
+        return false;
     }
 
     void applyValues() {
@@ -185,7 +354,8 @@ public class FunctionPage {
             // 新增功能默认关闭：键缺失时视为「关」，避免升级用户被强推
             boolean on;
             if ("live.supertele".equals(key) || "tilt.switch".equals(key)
-                    || "caps.force".equals(key)) {
+                    || "caps.force".equals(key) || "smart.scene".equals(key)
+                    || "zoom.sound.mute".equals(key)) {
                 on = v != null && ("1".equals(v) || "true".equalsIgnoreCase(v));
             } else {
                 on = v == null || "1".equals(v) || "true".equalsIgnoreCase(v);
@@ -194,6 +364,9 @@ public class FunctionPage {
             sw.setOnCheckedChangeListener(new CapsuleSwitch.OnCheckedChangeListener() {
                 public void onCheckedChanged(CapsuleSwitch s, boolean checked) {
                     a.writeConfig(key, checked ? "1" : "0");
+                    if ("legend.bokeh.pipeline".equals(key)) {
+                        applyHalDualBokehMount(checked);
+                    }
                 }
             });
         }
@@ -213,6 +386,281 @@ public class FunctionPage {
 
         // 刷新编辑行的"当前值"显示
         refreshValueLabels(conf);
+        refreshLegendFocalDesc(conf);
+    }
+
+    private void applyHalDualBokehMount(final boolean enable) {
+        final String inner;
+        if (enable) {
+            inner = "MOD=/data/adb/modules/cameratuner_hal; "
+                    + "[ -d \"$MOD\" ] && rm -f \"$MOD/disable_dualbokeh\"; "
+                    + "am force-stop " + MainActivity.CAMERA_PKG + " 2>/dev/null; "
+                    + "killall -9 vendor.qti.camera.provider-service_64 camerahalserver 2>/dev/null; "
+                    + "for f in dualbokehpreview.json dualbokehsnapshot.json; do "
+                    + "SRC=\"$MOD/odm/etc/camera/xiaomi/$f\"; "
+                    + "DST=\"/odm/etc/camera/xiaomi/$f\"; "
+                    + "if [ -f \"$SRC\" ] && [ -f \"$DST\" ]; then "
+                    + "chmod 0644 \"$SRC\"; "
+                    + "chcon u:object_r:vendor_configs_file:s0 \"$SRC\" 2>/dev/null; "
+                    + "umount -l \"$DST\" 2>/dev/null; "
+                    + "mount --bind \"$SRC\" \"$DST\"; "
+                    + "fi; done; "
+                    + "killall -9 vendor.qti.camera.provider-service_64 camerahalserver 2>/dev/null; true";
+        } else {
+            inner = "MOD=/data/adb/modules/cameratuner_hal; "
+                    + "[ -d \"$MOD\" ] && touch \"$MOD/disable_dualbokeh\"; "
+                    + "am force-stop " + MainActivity.CAMERA_PKG + " 2>/dev/null; "
+                    + "killall -9 vendor.qti.camera.provider-service_64 camerahalserver 2>/dev/null; "
+                    + "umount -l /odm/etc/camera/xiaomi/dualbokehpreview.json 2>/dev/null; "
+                    + "umount -l /odm/etc/camera/xiaomi/dualbokehsnapshot.json 2>/dev/null; "
+                    + "killall -9 vendor.qti.camera.provider-service_64 camerahalserver 2>/dev/null; true";
+        }
+        // 切入全局根挂载命名空间 (PID 1)，确保对相机 HAL 进程生效
+        final String cmd = "nsenter -t 1 -m -- sh -c '" + inner + "'";
+        a.execRootAsync(cmd, new Runnable() {
+            public void run() {
+                android.widget.Toast.makeText(a,
+                        enable ? "人像双摄管线与 HAL 节点已热启用" : "人像双摄管线与 HAL 节点已热卸载",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static final int[] LEGEND_FOCALS = new int[] { 23, 35, 50, 75, 120 };
+    private static final String[] LEGEND_FOCAL_NAMES = new String[] {
+            "23mm · 广角", "35mm · 人文", "50mm · 经典", "75mm · 肖像", "120mm · 长焦"
+    };
+    private static final String[] LEGEND_FOCAL_SUBS = new String[] {
+            "F2.0 主摄无裁切（1.00x）",
+            "F2.0 主摄裁切（1.48x · 原生默认）",
+            "F1.4 主摄裁切（2.12x）",
+            "F1.4 主摄裁切（3.18x · 原生默认）",
+            "F2.0 5x 潜望长焦（4.97x）"
+    };
+
+    private java.util.Set<Integer> parseEnabledLegendFocals(String raw) {
+        java.util.LinkedHashSet<Integer> set = new java.util.LinkedHashSet<>();
+        if (raw != null && !raw.trim().isEmpty()) {
+            for (String p : raw.split(",")) {
+                try {
+                    int f = Integer.parseInt(p.trim());
+                    for (int k : LEGEND_FOCALS) {
+                        if (k == f) set.add(f);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (set.isEmpty()) {
+            for (int k : LEGEND_FOCALS) set.add(k);
+        }
+        return set;
+    }
+
+    private String formatLegendFocalSummary(java.util.Set<Integer> set) {
+        StringBuilder sb = new StringBuilder("已启用：");
+        boolean first = true;
+        for (int k : LEGEND_FOCALS) {
+            if (set.contains(k)) {
+                if (!first) sb.append(" / ");
+                sb.append(k);
+                first = false;
+            }
+        }
+        sb.append("mm（点击自选）");
+        return sb.toString();
+    }
+
+    private void refreshLegendFocalDesc(Map<String, String> conf) {
+        if (legendFocalDescView == null) return;
+        java.util.Set<Integer> set = parseEnabledLegendFocals(conf != null ? conf.get("legend.bokeh.lenses") : null);
+        legendFocalDescView.setText(formatLegendFocalSummary(set));
+    }
+
+    private void addLegendFocalRow(final MainActivity a, LinearLayout card) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(a.dp(20), a.dp(15), a.dp(16), a.dp(15));
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLegendFocalDialog(); }
+        });
+
+        LinearLayout col = new LinearLayout(a);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView t = new TextView(a);
+        t.setText("传奇一瞬启用焦段");
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTextColor(MainActivity.C_TEXT_MAIN);
+        col.addView(t);
+
+        TextView d = new TextView(a);
+        d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        d.setTextColor(MainActivity.C_TEXT_SUB);
+        d.setPadding(0, a.dp(3), 0, 0);
+        legendFocalDescView = d;
+        refreshLegendFocalDesc(a.readConfig());
+        col.addView(d);
+        row.addView(col);
+
+        TextView arrow = new TextView(a);
+        arrow.setText("›");
+        arrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        arrow.setTextColor(0xFFC7C7CC);
+        arrow.setPadding(a.dp(8), 0, 0, 0);
+        row.addView(arrow);
+
+        card.addView(row);
+    }
+
+    private void showLegendFocalDialog() {
+        Map<String, String> conf = a.readConfig();
+        java.util.Set<Integer> cur = parseEnabledLegendFocals(conf.get("legend.bokeh.lenses"));
+        final CapsuleSwitch[] swList = new CapsuleSwitch[LEGEND_FOCALS.length];
+
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        // 顶部快捷预设胶囊（全选五档 / 原生 35·75），不挤占底部「取消 / 保存」按钮宽度
+        LinearLayout presetRow = new LinearLayout(a);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        prLp.bottomMargin = a.dp(8);
+        presetRow.setLayoutParams(prLp);
+
+        String[] presetLabels = new String[] { "全选五档", "原生 35 · 75mm" };
+        for (int p = 0; p < 2; p++) {
+            final boolean fullFive = (p == 0);
+            TextView chip = new TextView(a);
+            chip.setText(presetLabels[p]);
+            chip.setSingleLine(true);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            chip.setTextColor(MainActivity.C_ACCENT);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
+            android.graphics.drawable.GradientDrawable cbg = new android.graphics.drawable.GradientDrawable();
+            cbg.setColor(0x1AE0567C);
+            cbg.setCornerRadius(a.dp(12));
+            chip.setBackground(cbg);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (p > 0) clp.leftMargin = a.dp(8);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    // 先打开目标项再关闭多余项，避免触发"至少保留一项"防呆拦截
+                    for (int i = 0; i < LEGEND_FOCALS.length; i++) {
+                        int f = LEGEND_FOCALS[i];
+                        boolean target = fullFive || (f == 35 || f == 75);
+                        if (target) swList[i].setChecked(true);
+                    }
+                    for (int i = 0; i < LEGEND_FOCALS.length; i++) {
+                        int f = LEGEND_FOCALS[i];
+                        boolean target = fullFive || (f == 35 || f == 75);
+                        if (!target) swList[i].setChecked(false);
+                    }
+                }
+            });
+            presetRow.addView(chip);
+        }
+        box.addView(presetRow);
+
+        for (int i = 0; i < LEGEND_FOCALS.length; i++) {
+            final int idx = i;
+            if (i > 0) {
+                View div = new View(a);
+                div.setBackgroundColor(0x0F000000);
+                box.addView(div, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, a.dp(1)));
+            }
+            LinearLayout item = new LinearLayout(a);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            item.setPadding(a.dp(4), a.dp(11), a.dp(4), a.dp(11));
+
+            LinearLayout col = new LinearLayout(a);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView tvName = new TextView(a);
+            tvName.setText(LEGEND_FOCAL_NAMES[i]);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            tvName.setTextColor(MainActivity.C_TEXT_MAIN);
+            col.addView(tvName);
+
+            TextView tvSub = new TextView(a);
+            tvSub.setText(LEGEND_FOCAL_SUBS[i]);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            tvSub.setTextColor(MainActivity.C_TEXT_SUB);
+            tvSub.setPadding(0, a.dp(2), 0, 0);
+            col.addView(tvSub);
+            item.addView(col);
+
+            final CapsuleSwitch sw = new CapsuleSwitch(a);
+            sw.setAccentColor(MainActivity.C_ACCENT);
+            sw.setLayoutParams(new LinearLayout.LayoutParams(a.dp(52), a.dp(32)));
+            sw.setCheckedImmediate(cur.contains(LEGEND_FOCALS[i]));
+            sw.setOnCheckedChangeListener(new CapsuleSwitch.OnCheckedChangeListener() {
+                public void onCheckedChanged(CapsuleSwitch s, boolean checked) {
+                    if (!checked) {
+                        int count = 0;
+                        for (CapsuleSwitch other : swList) {
+                            if (other != null && other.isChecked()) count++;
+                        }
+                        if (count == 0) {
+                            s.setChecked(true);
+                            Toast.makeText(a, "请至少保留一个启用焦段", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }
+            });
+            swList[i] = sw;
+            item.addView(sw);
+
+            item.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    CapsuleSwitch s = swList[idx];
+                    boolean next = !s.isChecked();
+                    if (!next) {
+                        int count = 0;
+                        for (CapsuleSwitch other : swList) {
+                            if (other != null && other.isChecked()) count++;
+                        }
+                        if (count <= 1) {
+                            Toast.makeText(a, "请至少保留一个启用焦段", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                    }
+                    s.setChecked(next);
+                }
+            });
+            box.addView(item);
+        }
+
+        TunerDialog.create(a)
+                .title("选择启用焦段")
+                .customView(box)
+                .negative("取消", null)
+                .positive("保存", new TunerDialog.OnAction() {
+                    public void onClick(TunerDialog d) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < LEGEND_FOCALS.length; i++) {
+                            if (swList[i].isChecked()) {
+                                if (sb.length() > 0) sb.append(",");
+                                sb.append(LEGEND_FOCALS[i]);
+                            }
+                        }
+                        if (sb.length() == 0) sb.append("35,75");
+                        a.writeConfig("legend.bokeh.lenses", sb.toString());
+                        refreshLegendFocalDesc(a.readConfig());
+                        Toast.makeText(a, "已保存，重启相机生效", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
     }
 
     /** 遍历视图树，刷新 tag=value:xxx 的 TextView */
@@ -437,7 +885,7 @@ public class FunctionPage {
 
         // 滚动列表
         ScrollView sv = new ScrollView(a);
-        Ui.customScrollbar(a, sv);
+        sv.setVerticalScrollBarEnabled(false);
         sv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);

@@ -46,6 +46,8 @@ public class MainHook implements IXposedHookLoadPackage {
 
     private static final String TAG = "CameraTuner";
     private static final String CAMERA_PKG = "com.android.camera";
+    /** 光圈兜底值（15 Pro 实际单档光圈 1.44，仅用于避开 parseFloat(null) 崩溃） */
+    private static final String BOKEH_FALLBACK = "1.44";
     private static final String CONF_PATH = "/storage/emulated/0/CameraTuner/config.conf";
     private static final String STATUS_PATH = "/storage/emulated/0/CameraTuner/status.json";
     private int hookCount = 0;
@@ -152,11 +154,26 @@ public class MainHook implements IXposedHookLoadPackage {
      * 真正可行的方向需要接管拍照流程、手动发两轮请求（预闪 + 主闪），
      * 超出模块能力范围，暂不实现。详细结论见 README。
      */
-    private boolean cfgFlashFix = false;
+    private boolean cfgFlashFix = true;
+    private boolean cfgHdrForce = true;
+    /** 智能场景面板（smart.scene，默认关）：强制抬高 l9.g.R() 位掩码，解锁拍照/录像剪影/舞台/烟花/烟火面板 */
+    private boolean cfgSmartScene = false;
+    /** 禁用变焦刻度音效（zoom.sound.mute，默认关）：拦截 MiuiCameraSound soundId=8 */
+    private boolean cfgZoomSoundMute = false;
     /** 动态照片 x 超级长焦 共存（1=开启，默认 0） */
     private boolean cfgLiveSupTele = false;
     /** 2 亿像素按快门闪退修复（1=开启，默认 1；根治 mPixelManager 空指针） */
     private boolean cfgPixelFix = true;
+    /** 变焦盘阻尼模式强制 DYNAMIC（1=开启，默认 1） */
+    private boolean cfgZoomDamp = true;
+    private boolean cfgZoomThrottle = true;
+    private long cfgZoomThrottleMs = 33L;
+    private int cfgPhotoPreviewMaxW = 0;
+    private boolean cfgSmoothZoomV2 = true;
+    private boolean cfgZoomBoostFps = false;
+    private boolean cfgPhotoLock30 = true;
+
+    boolean isLogEnabled() { return cfgLog; }
     /** 日志过滤：为空=全部输出，否则只输出这些标签（如 tilt,zoom） */
     private final Set<String> logFilter = new HashSet<>();
     private boolean cfgAiWm = true;         // AI水印闸门
@@ -196,9 +213,15 @@ public class MainHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (lp == null) return;
 
-        // 被框架注入到自己的 App 进程 → 证明「框架已启用本模块」
+        // 被框架注入到自己的 App 进程 → 通过 lp.classLoader 写入 App 进程侧的 ModuleState
         if (SELF_PKG.equals(lp.packageName)) {
-            ModuleState.onInjectedIntoApp();
+            try {
+                Class<?> appState = XposedHelpers.findClass(
+                        "com.starlight.cameratuner.ModuleState", lp.classLoader);
+                XposedHelpers.callStaticMethod(appState, "onInjectedIntoApp");
+            } catch (Throwable t) {
+                XposedBridge.log("CameraTuner: 自注入失败: " + t);
+            }
             XposedBridge.log("CameraTuner: 已注入自身 App 进程，框架启用确认");
             return;
         }
@@ -286,6 +309,16 @@ public class MainHook implements IXposedHookLoadPackage {
         if (cfgFlashFix) {
             hookFlashFix(lp.classLoader);
         }
+        hookMasterLiveFilter(lp.classLoader);
+        if (cfgHdrForce) {
+            hookHdrOn(lp.classLoader);
+        }
+        if (cfgSmartScene) {
+            hookSmartScene(lp.classLoader);
+        }
+        if (cfgZoomSoundMute) {
+            hookZoomSoundMute(lp.classLoader);
+        }
 
         // 写入状态文件（供 App 读取）
         writeStatus();
@@ -334,6 +367,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
         // 12b. 智能构图 V1 显示链路探针（纯日志）
         try {
+            SmartCompProbe.setLogEnabled(cfgLog);
             SmartCompProbe.init(lp.classLoader);
         } catch (Throwable t) {
             loge("SmartCompProbe init 失败: " + t);
@@ -359,6 +393,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 LiveSupTeleFix fix = new LiveSupTeleFix(this);
                 if (fix.install(lp.classLoader)) {
                     countHook();
+
                 }
             } catch (Throwable t) {
                 loge("LiveSupTeleFix init 失败: " + t);
@@ -369,9 +404,65 @@ public class MainHook implements IXposedHookLoadPackage {
         try {
             if (PixelFix.init(this, lp.classLoader, cfgPixelFix) > 0) {
                 countHook();
+
             }
         } catch (Throwable t) {
             loge("PixelFix init 失败: " + t);
+        }
+
+        // 17d. 18PM smoothZoomV2 16点非线性曲线
+        if (cfgSmoothZoomV2) {
+            try {
+                if (SmoothZoomV2.init(this, lp.classLoader, true, cfgZoomBoostFps, cfgPhotoLock30) > 0) {
+                    countHook();
+
+                }
+            } catch (Throwable t) {
+                loge("SmoothZoomV2 init 失败: " + t);
+            }
+        }
+
+        // 17c. 拍照预览分辨率上限
+        if (cfgPhotoPreviewMaxW > 0) {
+            try {
+                if (PreviewSizeCap.init(this, lp.classLoader, cfgPhotoPreviewMaxW) > 0) {
+                    countHook();
+
+                }
+            } catch (Throwable t) {
+                loge("PreviewSizeCap init 失败: " + t);
+            }
+        }
+
+        // 17b. 拖动变焦请求节流合并
+        if (cfgZoomThrottle) {
+            try {
+                if (ZoomThrottle.init(this, lp.classLoader, true, cfgZoomThrottleMs) > 0) {
+                    countHook();
+
+                }
+            } catch (Throwable t) {
+                loge("ZoomThrottle init 失败: " + t);
+            }
+        }
+
+        // 17. 变焦盘阻尼模式强制 DYNAMIC
+        if (cfgZoomDamp) {
+            try {
+                if (ZoomDamping.init(this, lp.classLoader, true) > 0) {
+                    countHook();
+
+                }
+            } catch (Throwable t) {
+                loge("ZoomDamping init 失败: " + t);
+            }
+        }
+
+        // 18. 传奇一瞬双摄虚化诊断与适配（默认关闭，按 config.conf 开关启用）
+        try {
+            LegendBokehFix.init(lp.classLoader);
+        } catch (Throwable t) {
+            loge("LegendBokehFix init 失败: " + t);
         }
     }
 
@@ -438,8 +529,9 @@ public class MainHook implements IXposedHookLoadPackage {
                                 float[] out = applyZoomRules((float[]) r);
                                 if (out != null) param.setResult(out);
                             }
-                        });
+                });
                 countHook();
+
                 logi("[zoom] 已 hook i.V(int,boolean)[F（最终源头）");
                 hooked++;
             } catch (Throwable t) {
@@ -458,7 +550,7 @@ public class MainHook implements IXposedHookLoadPackage {
                                 float[] out = applyZoomRules((float[]) r);
                                 if (out != null) param.setResult(out);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook F.k()[F（源头）");
                 hooked++;
             } catch (Throwable t) {
@@ -539,7 +631,7 @@ public class MainHook implements IXposedHookLoadPackage {
                                 float[] out = applyZoomRules((float[]) r);
                                 if (out != null) param.setResult(out);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook i.T(I,Z)[F（真正档位源）");
                 ok++;
             }
@@ -561,7 +653,7 @@ public class MainHook implements IXposedHookLoadPackage {
                         protected void beforeHookedMethod(MethodHookParam param) {
                             mapArrayArg(param, 0);
                         }
-                    });
+                });
                     logi("[zoom] 已 hook 小米版 ZoomRatioToggleView.setZoomArray([F)");
                     ok++;
                     break;
@@ -658,7 +750,7 @@ public class MainHook implements IXposedHookLoadPackage {
                                 float[] out = applyZoomRules((float[]) r);
                                 if (out != null) param.setResult(out);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook ZoomRatioToggleView.u([FZZZ)[F");
                 ok++;
             } catch (Throwable t) {
@@ -675,7 +767,7 @@ public class MainHook implements IXposedHookLoadPackage {
                             protected void beforeHookedMethod(MethodHookParam param) {
                                 mapArrayArg(param, 0);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook ZoomRatioToggleView.v([FZZZZ)V");
                 ok++;
             } catch (Throwable t) {
@@ -692,7 +784,7 @@ public class MainHook implements IXposedHookLoadPackage {
                             protected void beforeHookedMethod(MethodHookParam param) {
                                 mapArrayArg(param, 0);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook ZoomRatioToggleView.V([FZZZLFrameLayout;I)V");
                 ok++;
             } catch (Throwable t) {
@@ -708,7 +800,7 @@ public class MainHook implements IXposedHookLoadPackage {
                             protected void beforeHookedMethod(MethodHookParam param) {
                                 mapArrayArg(param, 0);
                             }
-                        });
+                });
                 logi("[zoom] 已 hook ZoomRatioToggleView.g([F)V");
                 ok++;
             } catch (Throwable t) {
@@ -735,7 +827,7 @@ public class MainHook implements IXposedHookLoadPackage {
                                     loge("[zoom] m 处理失败: " + t);
                                 }
                             }
-                        });
+                });
                 logi("[zoom] 已 hook ZoomRatioToggleView.m(IIZZ)F");
                 ok++;
             } catch (Throwable t) {
@@ -834,8 +926,9 @@ public class MainHook implements IXposedHookLoadPackage {
                                 loge("[cycle] 处理失败: " + t);
                             }
                         }
-                    });
+                });
             countHook();
+
             logi("[cycle] 已 hook v2.y0.n(int)，stops=" + zoomCycleStops);
         } catch (Throwable t) {
             loge("[cycle] hook 失败: " + t);
@@ -900,8 +993,9 @@ public class MainHook implements IXposedHookLoadPackage {
                                 loge("[telefix] 处理失败: " + t);
                             }
                         }
-                    });
+                });
             countHook();
+
             logi("[telefix] 已 hook v6.e.q()I（roleId 修正）");
         } catch (Throwable t) {
             loge("[telefix] hook 失败: " + t);
@@ -925,62 +1019,322 @@ public class MainHook implements IXposedHookLoadPackage {
     private static volatile String sCamId;
     private static volatile long sTorchOffAt;
 
-    private void hookFlashFix(ClassLoader cl) {
-        try {
-            // ── 复刻微信的做法（依据：微信用 Camera2 能正常闪光）──
-            // 微信日志：CameraParametersCache: reqFlashMode: 0
-            //   → 它把 FLASH_MODE 设为 OFF(0)，不直接命令灯；
-            //   → 靠 CONTROL_AE_MODE 让 HAL 在曝光瞬间自己决定何时闪。
-            //
-            // 我们之前设 FLASH_MODE=SINGLE(1)，语义是"本次请求立刻闪一下"，
-            // 所以灯在按下快门那一刻就闪掉了，等曝光时已经灭了。
-            Class<?> z0;
-            try {
-                z0 = XposedHelpers.findClass("l9.z0", cl);
-            } catch (Throwable e) {
-                loge("[flash] 找不到 l9.z0: " + e);
-                return;
-            }
+    private static volatile boolean sHdrU1Hooked = false;
+    private static volatile long sLastHdrSetMs = 0L;
+    private static volatile String sLastHdrVal = "off";
+    private static volatile int sHdrAutoIconId = 0x7f08081d;
+    private static volatile int sHdrAutoLabelId = 0x7f0806ec;
+    private static volatile int sHdrNormalIconId = 0x7f0806ef;
 
-            XposedHelpers.findAndHookMethod(z0, "E1", int.class,
-                    android.hardware.camera2.CaptureRequest.Builder.class,
+    private void hookSmartScene(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod("l9.g", cl, "R", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    Object res = param.getResult();
+                    if (!(res instanceof Integer) || ((Integer) res) == 0) {
+                        // 0x1 = 拍照智能场景, 0x4 = 录像智能场景
+                        param.setResult(5);
+                    }
+                }
+            });
+            countHook();
+            logi("[smart.scene] 已 hook l9.g.R() -> 5 (拍照+录像智能场景)");
+        } catch (Throwable t) {
+            loge("[smart.scene] hook l9.g.R() 失败: " + t);
+        }
+    }
+
+    private void hookZoomSoundMute(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod("E1.m4", cl, "h", float.class, int.class, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    Object idObj = param.args[1];
+                    if (idObj instanceof Integer && ((Integer) idObj) == 8) {
+                        param.setResult(null);
+                    }
+                }
+            });
+            countHook();
+            logi("[zoom.sound.mute] 已拦截 E1.m4.h(float, int) soundId=8 (轮盘变焦刻度音效)");
+        } catch (Throwable t) {
+            loge("[zoom.sound.mute] hook E1.m4.h 失败: " + t);
+        }
+    }
+
+    private void hookHdrOn(ClassLoader cl) {
+        try {
+            Class<?> hdrCls = XposedHelpers.findClass("r2.A", cl);
+            de.robv.android.xposed.XposedBridge.hookAllConstructors(hdrCls, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (sHdrU1Hooked) return;
+                    sHdrU1Hooked = true;
+                    try {
+                        Class<?> peBHolder = XposedHelpers.findClass("Pe.b$b", cl);
+                        Object inst = XposedHelpers.getStaticObjectField(peBHolder, "a");
+                        Object feat = XposedHelpers.getObjectField(inst, "e");
+                        if (feat != null) {
+                            Class<?> c = feat.getClass();
+                            java.lang.reflect.Method m = null;
+                            while (c != null && m == null) {
+                                try { m = c.getDeclaredMethod("U1"); } catch (NoSuchMethodException ignored) { c = c.getSuperclass(); }
+                            }
+                            if (m != null) {
+                                de.robv.android.xposed.XposedBridge.hookMethod(m, XC_MethodReplacement.returnConstant(Boolean.FALSE));
+                                loge("[hdr] 已 hook " + c.getName() + ".U1() -> false");
+                            } else {
+                                loge("[hdr] 未找到 U1()");
+                            }
+                        }
+                    } catch (Throwable t) {
+                        loge("[hdr] hook U1 失败: " + t);
+                    }
+                }
+            });
+            countHook();
+
+            loge("[hdr] 已 hook r2.A ctor (延迟 hook U1)");
+            XposedHelpers.findAndHookMethod(hdrCls, "setComponentValue", int.class, String.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                int mode = (Integer) param.args[0];
+                                String next = (String) param.args[1];
+                                String cur = (String) XposedHelpers.callMethod(param.thisObject, "getComponentValue", mode);
+                                long now = System.currentTimeMillis();
+                                if (now - sLastHdrSetMs < 80L) {
+                                    param.args[1] = cur;
+                                    return;
+                                }
+                                sLastHdrSetMs = now;
+                                if ("auto".equals(cur) && "off".equals(next)) {
+                                    param.args[1] = "normal";
+                                } else if ("normal".equals(cur)) {
+                                    param.args[1] = "off";
+                                }
+                                loge("[hdr] setComponentValue mode=" + mode + " " + cur + " -> " + param.args[1]);
+                                sLastHdrVal = String.valueOf(param.args[1]);
+                            } catch (Throwable t) {
+                                loge("[hdr] setComponentValue err: " + t);
+                            }
+                        }
+                });
+            countHook();
+
+            loge("[hdr] 已 hook r2.A.setComponentValue 三态循环");
+            XposedHelpers.findAndHookMethod(hdrCls, "getValueSelectedShadowDrawable", int.class,
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
                             try {
-                                int applyType = (Integer) param.args[0];
-                                if (applyType != 3) return;   // 只在按下快门
+                                int mode = (Integer) param.args[0];
+                                String cur = (String) XposedHelpers.callMethod(param.thisObject, "getComponentValue", mode);
+                                if (!"normal".equals(cur) && !"on".equals(cur)) return;
+                                android.app.Application app = android.app.AndroidAppHelper.currentApplication();
+                                if (app == null) return;
+                                android.content.res.Resources res = app.getResources();
+                                int id = res.getIdentifier("ic_new_config_hdr_normal", "drawable", "com.android.camera");
+                                if (id == 0) id = res.getIdentifier("ic_config_hdr_normal", "drawable", "com.android.camera");
+                                if (id == 0) id = res.getIdentifier("ic_new_config_hdr_on", "drawable", "com.android.camera");
+                                if (id != 0) param.setResult(id);
+                            } catch (Throwable ignored) {}
+                        }
+                });
+            countHook();
 
-                                Object self = param.thisObject;
-                                Object bObj = param.args[1];
-                                if (self == null || !(bObj instanceof android.hardware.camera2.CaptureRequest.Builder)) return;
 
-                                Object i0 = XposedHelpers.getObjectField(self, "E");
-                                Object j0 = XposedHelpers.getObjectField(i0, "a");
-                                int pref = XposedHelpers.getIntField(j0, "j0");
-                                if (pref != 1) return;   // 只在「开」
-
-                                Object previewBuilder = XposedHelpers.getObjectField(self, "z");
-                                boolean isPreview = (bObj == previewBuilder);
-                                if (isPreview) return;   // 预览不动
-
-                                android.hardware.camera2.CaptureRequest.Builder b =
-                                        (android.hardware.camera2.CaptureRequest.Builder) bObj;
-
-                                // 微信的做法：FLASH_MODE=OFF，AE_MODE 让它自己闪
-                                b.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, 0);
-                                b.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, 3);
-
-                                loge("[flash] 拍照: FLASH_MODE=0(OFF) + AE_MODE=3");
+            Class<?> gCls = XposedHelpers.findClass("l9.g", cl);
+            XposedHelpers.findAndHookMethod(hdrCls, "t", int.class, java.util.ArrayList.class, gCls,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                @SuppressWarnings("unchecked")
+                                java.util.ArrayList<Object> list = (java.util.ArrayList<Object>) param.args[1];
+                                if (list == null) return;
+                                Object autoItem = null;
+                                for (Object item : list) {
+                                    if (item == null) continue;
+                                    Object r = XposedHelpers.getObjectField(item, "r");
+                                    if ("normal".equals(r) || "on".equals(r)) return;
+                                    if ("auto".equals(r)) autoItem = item;
+                                }
+                                if (autoItem == null) return;
+                                Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+                                java.lang.reflect.Field uf = unsafeCls.getDeclaredField("theUnsafe");
+                                uf.setAccessible(true);
+                                Object unsafe = uf.get(null);
+                                Object onItem = unsafeCls.getMethod("allocateInstance", Class.class).invoke(unsafe, autoItem.getClass());
+                                for (java.lang.reflect.Field f : autoItem.getClass().getDeclaredFields()) {
+                                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                                    f.setAccessible(true);
+                                    f.set(onItem, f.get(autoItem));
+                                }
+                                XposedHelpers.setObjectField(onItem, "r", "normal");
+                                android.app.Application app = android.app.AndroidAppHelper.currentApplication();
+                                if (app != null) {
+                                    android.content.res.Resources res = app.getResources();
+                                    int iconId = res.getIdentifier("ic_new_config_hdr_normal", "drawable", "com.android.camera");
+                                    if (iconId == 0) iconId = res.getIdentifier("ic_config_hdr_normal", "drawable", "com.android.camera");
+                                    if (iconId == 0) iconId = res.getIdentifier("ic_new_config_hdr_on", "drawable", "com.android.camera");
+                                    if (iconId != 0) {
+                                        XposedHelpers.setIntField(onItem, "c", iconId);
+                                        XposedHelpers.setIntField(onItem, "f", iconId);
+                                        XposedHelpers.setIntField(onItem, "g", iconId);
+                                        XposedHelpers.setIntField(onItem, "h", iconId);
+                                        XposedHelpers.setIntField(onItem, "k", iconId);
+                                    }
+                                    int strId = res.getIdentifier("pref_camera_hdr_entry_normal", "string", "com.android.camera");
+                                    if (strId == 0) strId = res.getIdentifier("pref_camera_hdr_entry_on", "string", "com.android.camera");
+                                    if (strId == 0) strId = res.getIdentifier("accessibility_hdr_on", "string", "com.android.camera");
+                                    if (strId != 0) {
+                                        XposedHelpers.setIntField(onItem, "l", strId);
+                                    }
+                                }
+                                list.add(onItem);
                             } catch (Throwable t) {
-                                loge("[flash] 失败: " + t);
+                                loge("[hdr] t() err: " + t);
                             }
                         }
-                    });
+                });
             countHook();
-            loge("[flash] 已 hook l9.z0.E1（微信方案：FLASH_MODE=0 + AE_MODE=3）");
+            XposedHelpers.findAndHookMethod(android.widget.TextView.class, "setText",
+                    CharSequence.class, android.widget.TextView.BufferType.class,
+                    boolean.class, int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (!"normal".equals(sLastHdrVal) && !"on".equals(sLastHdrVal)) return;
+                            CharSequence cs = (CharSequence) param.args[0];
+                            if (cs == null) return;
+                            String s = cs.toString();
+                            if (s.contains("HDR") && s.contains("自动")) {
+                                param.args[0] = s.replace("自动", "强制开启");
+                            }
+                        }
+                });
+            countHook();
+            XposedHelpers.findAndHookMethod(android.content.res.Resources.class, "getDrawable",
+                    int.class, android.content.res.Resources.Theme.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (!"normal".equals(sLastHdrVal) && !"on".equals(sLastHdrVal)) return;
+                            int resId = (Integer) param.args[0];
+                            if (resId == 0x7f0806ec) {
+                                param.setResult(new android.graphics.drawable.ColorDrawable(0));
+                            } else if (resId == 0x7f08081d) {
+                                param.args[0] = 0x7f0806ef;
+                            }
+                        }
+                });
+            countHook();
         } catch (Throwable t) {
-            loge("[flash] hook 失败: " + t);
+            loge("[hdr] hook 失败: " + t);
+        }
+    }
+
+    private void hookMasterLiveFilter(ClassLoader cl) {
+        try {
+            Class<?> g0 = XposedHelpers.findClass("v2.g0", cl);
+            XposedHelpers.findAndHookMethod(g0, "getItems", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        @SuppressWarnings("unchecked")
+                        java.util.List<Object> list = (java.util.List<Object>) param.getResult();
+                        if (list == null || list.isEmpty()) return;
+                        java.util.List<Object> filtered = new java.util.ArrayList<>(list.size());
+                        for (Object item : list) {
+                            if (item == null) continue;
+                            String s = String.valueOf(item);
+                            Object val = null;
+                            try { val = XposedHelpers.getObjectField(item, "p"); } catch (Throwable ignored) {}
+                            String vs = val != null ? String.valueOf(val) : "";
+                            if (s.contains("red_carpet") || vs.contains("red_carpet") || s.contains("红毯")) {
+                                continue;
+                            }
+                            filtered.add(item);
+                        }
+                        if (filtered.size() != list.size()) {
+                            param.setResult(filtered);
+                        }
+                    } catch (Throwable t) {
+                        loge("[masterlive] filter err: " + t);
+                    }
+                }
+            });
+            countHook();
+
+            loge("[masterlive] 已 hook v2.g0.getItems() 过滤红毯");
+        } catch (Throwable t) {
+            loge("[masterlive] hook 失败: " + t);
+        }
+    }
+
+    private void hookLive4k(ClassLoader cl) {
+        try {
+            Class<?> c2m = XposedHelpers.findClass("com.android.camera.module.Camera2Module", cl);
+            Class<?> obCls = XposedHelpers.findClass("m6.o$b", cl);
+            final Object keyS = XposedHelpers.getStaticObjectField(obCls, "S");
+            XposedHelpers.findAndHookMethod(c2m, "updateSizeResult", java.util.Map.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                @SuppressWarnings("unchecked")
+                                java.util.Map<Object, android.util.Size> map =
+                                        (java.util.Map<Object, android.util.Size>) param.args[0];
+                                if (map == null) return;
+                                android.util.Size orig = map.get(keyS);
+                                if (orig == null || orig.getHeight() <= 0) return;
+                                int w = orig.getWidth();
+                                int h = orig.getHeight();
+                                if (Math.max(w, h) >= 3840) return;
+                                boolean port = w < h;
+                                int lw = port ? h : w;
+                                int lh = port ? w : h;
+                                float r = (float) lw / (float) lh;
+                                int tw, th;
+                                if (Math.abs(r - (4f / 3f)) < 0.08f) {
+                                    tw = 3840; th = 2880;
+                                } else if (Math.abs(r - (16f / 9f)) < 0.08f) {
+                                    tw = 3840; th = 2160;
+                                } else if (Math.abs(r - 1f) < 0.08f) {
+                                    tw = 2880; th = 2880;
+                                } else {
+                                    tw = 3840;
+                                    th = Math.max(Math.round(3840f / r) & ~1, 2);
+                                }
+                                android.util.Size target = port ? new android.util.Size(th, tw) : new android.util.Size(tw, th);
+                                map.put(keyS, target);
+                                loge("[live4k] updateSizeResult S: " + orig + " -> " + target);
+                            } catch (Throwable t) {
+                                loge("[live4k] err: " + t);
+                            }
+                        }
+                });
+            countHook();
+
+            loge("[live4k] 已 hook Camera2Module.updateSizeResult");
+        } catch (Throwable t) {
+            loge("[live4k] hook 失败: " + t);
+        }
+    }
+
+    private void hookFlashFix(ClassLoader cl) {
+        try {
+            Class<?> z0 = XposedHelpers.findClass("l9.z0", cl);
+            XposedHelpers.findAndHookMethod(z0, "y2",
+                    XC_MethodReplacement.returnConstant(Boolean.FALSE));
+            countHook();
+
+            loge("[flash] 已 hook l9.z0.y2() -> false");
+        } catch (Throwable t) {
+            loge("[flash] hook y2 失败: " + t);
         }
     }
 
@@ -1082,8 +1436,9 @@ public class MainHook implements IXposedHookLoadPackage {
                                 loge("[blockmsg] 处理失败: " + t);
                             }
                         }
-                    });
+                });
             countHook();
+
             logi("[blockmsg] 已 hook a$c.handleMessage，拦截 " + blockMsgSet);
         } catch (Throwable t) {
             loge("[blockmsg] hook 失败: " + t);
@@ -1118,6 +1473,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             });
             countHook();
+
             logi("[wm] 已 hook Pe.b.A()，机型 = " + cfgWatermarkName);
         } catch (Throwable t) {
             loge("[wm] hook 失败: " + t);
@@ -1147,6 +1503,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             });
             countHook();
+
             logi("[wm] 已 hook Pe.b.z()，品牌 = " + cfgWatermarkBrand);
         } catch (Throwable t) {
             loge("[wm] 品牌 hook 失败: " + t);
@@ -1195,7 +1552,7 @@ public class MainHook implements IXposedHookLoadPackage {
                         protected void beforeHookedMethod(MethodHookParam param) {
                             param.setResult(forceShow);
                         }
-                    });
+                });
             logi("[mode] " + (forceShow ? "强制显示" : "强制隐藏") + " "
                     + shortName(className) + " -> " + forceShow);
             return true;
@@ -1238,8 +1595,9 @@ public class MainHook implements IXposedHookLoadPackage {
                         protected Object replaceHookedMethod(MethodHookParam param) {
                             return true;
                         }
-                    });
+                });
                     countHook();
+
                     logi("[og] 已 hook " + cn + ".L4(" + pts[0].getName() + ")Z -> true");
                     n++;
                 }
@@ -1290,6 +1648,7 @@ public class MainHook implements IXposedHookLoadPackage {
                     }
                 });
                 countHook();
+
                 logi("[aiwm] 已 hook Pe.b.h2() -> true");
                 count++;
             }
@@ -2256,7 +2615,110 @@ public class MainHook implements IXposedHookLoadPackage {
         boolean ok = hookCapsMethod("l9.h", "m2", cl);
         if (!ok) {
             logi("[caps] l9.h.m2 未找到");
+        } else {
+            hookBokehFallback(cl);
         }
+    }
+
+    /**
+     * 光圈兜底（跟传奇一瞬能力门绑定，无独立开关）
+     *
+     * 【问题】caps.force=1 让 l9.h.m2 返回 true 后，相机认为本机有传奇虚化能力，
+     *        拍照模式 UI 更新时会去读光圈值：
+     *        updateView4Normal -> L4.u.b() -> v2.I.p(0xab=171)
+     *        -> getComponentValue(171) 返回 null -> Float.parseFloat("null")
+     *        -> NumberFormatException，进程直接崩。
+     *
+     * 【原因】15 Pro 是单档光圈（1.44），18PM 是多档可变光圈。
+     *        光圈值从未初始化，super.getComponentValue() 返回 null。
+     *
+     * 【修法】hook v2.I.getComponentValue(I)String 的 after：
+     *        返回 null 或空串时补 "1.44"。
+     *        已验证所有调用点都是先判空再转 Float，无字符串精确匹配，
+     *        因此填任意正数均安全。
+     */
+    private void hookBokehFallback(ClassLoader cl) {
+        try {
+            Class<?> c = XposedHelpers.findClassIfExists("v2.I", cl);
+            if (c == null) {
+                logi("[bokeh] 类 v2.I 不存在，光圈兜底跳过");
+                return;
+            }
+            XposedBridge.hookAllMethods(c, "p", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.getThrowable() != null) {
+                        p.setThrowable(null);
+                        Class<?> rt = ((java.lang.reflect.Method) p.method).getReturnType();
+                        if (rt == float.class || rt == Float.class) p.setResult(1.44f);
+                        else if (rt == boolean.class || rt == Boolean.class) p.setResult(false);
+                        else if (rt == int.class || rt == Integer.class) p.setResult(0);
+                        else p.setResult(null);
+                    }
+                }
+            });
+            java.lang.reflect.Method target = null;
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                if (!"p".equals(m.getName())) continue;
+                if (m.getReturnType() != boolean.class) continue;
+                if (m.getParameterTypes().length != 1) continue;
+                if (m.getParameterTypes()[0] != int.class) continue;
+                target = m;
+                break;
+            }
+            if (target == null) {
+                logi("[bokeh] v2.I.p(I)Z 未找到");
+                return;
+            }
+            final java.lang.reflect.Method getVal = findComponentValue(c);
+            if (getVal == null) {
+                logi("[bokeh] v2.I.getComponentValue(I)String 未找到");
+                return;
+            }
+            XposedBridge.hookMethod(target, new XC_MethodReplacement() {
+                @Override
+                protected Object replaceHookedMethod(MethodHookParam param) {
+                    Object self = param.thisObject;
+                    int mode = (Integer) param.args[0];
+                    String v;
+                    try {
+                        v = (String) getVal.invoke(self, mode);
+                    } catch (Throwable t) {
+                        v = null;
+                    }
+                    if (v == null || v.isEmpty()) {
+                        v = BOKEH_FALLBACK;
+                        logi("[bokeh] mode=" + mode + " 光圈值缺失，回退 " + BOKEH_FALLBACK);
+                    }
+                    float f;
+                    try {
+                        f = Float.parseFloat(v);
+                    } catch (Throwable t) {
+                        logi("[bokeh] mode=" + mode + " 解析失败(" + v + ")，回退 " + BOKEH_FALLBACK);
+                        f = Float.parseFloat(BOKEH_FALLBACK);
+                    }
+                    return f < 0f;
+                }
+            });
+            countHook();
+
+            logi("[bokeh] v2.I.p 已替换，缺失回退 " + BOKEH_FALLBACK);
+        } catch (Throwable t) {
+            loge("[bokeh] 光圈兜底挂载失败: " + t);
+        }
+    }
+
+    /** 在 v2.I 上查找 getComponentValue(I)String */
+    private java.lang.reflect.Method findComponentValue(Class<?> c) {
+        for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+            if (!"getComponentValue".equals(m.getName())) continue;
+            if (m.getReturnType() != String.class) continue;
+            if (m.getParameterTypes().length != 1) continue;
+            if (m.getParameterTypes()[0] != int.class) continue;
+            m.setAccessible(true);
+            return m;
+        }
+        return null;
     }
 
     private boolean hookCapsMethod(String className, String methodName, ClassLoader cl) {
@@ -2342,7 +2804,7 @@ public class MainHook implements IXposedHookLoadPackage {
                             String fake = mapKey((String) arg0);
                             if (fake != null) param.args[0] = fake;
                         }
-                    });
+                });
                 }
             }
             logi("SystemProperties.get 已拦截");
@@ -2496,13 +2958,22 @@ public class MainHook implements IXposedHookLoadPackage {
                   + "# 18PM 相机一轮请求里完成全部闪光逻辑，15 Pro 的 HAL 需要两轮，\n"
                   + "# 结果是闪完才曝光 → 成片黑。此开关的几种尝试均未解决，仅作记录。\n"
                   + "# 0=关（默认）  1=开（实验）\n"
-                  + "flash.fix=0\n"
+                  + "flash.fix=1\n"
                   + "\n"
                   + "# 动态照片 x 超级长焦 共存\n"
                   + "# 18PM 相机默认让超级长焦临时互斥掉动态照片（按钮变灰）。\n"
                   + "# 开启后按钮保持可用，两路流在 HAL 层是否冲突需实拍验证。\n"
                   + "# 0=关（默认）  1=开\n"
                   + "live.supertele=0\n"
+                  + "\n"
+                  + "# 强制开启 HDR（1=解锁 关/自动/强制开启 三态循环，0=恢复原生）\n"
+                  + "hdr.force=1\n"
+                  + "\n"
+                  + "# 智能场景面板（1=强制解锁剪影/舞台/烟花/烟火面板，0=恢复原生）\n"
+                  + "smart.scene=0\n"
+                  + "\n"
+                  + "# 传奇一瞬启用焦段（逗号分隔，可选 23,35,50,75,120）\n"
+                  + "legend.bokeh.lenses=23,35,50,75,120\n"
                   + "\n"
                   + "# 日志过滤：留空=全部输出；填标签则只输出这些（逗号分隔）\n"
                   + "# 可用标签: tilt, zoom, cycle, telefix, caps, cvtype, aiwm, og,\n"
@@ -2617,7 +3088,23 @@ public class MainHook implements IXposedHookLoadPackage {
                   + "masterlive.encrate=1\n"
                   + "masterlive.encrate.ms=1000\n"
                   + "masterlive.d1block=1\n"
-                  + "masterlive.d1pass=0\n";
+                  + "masterlive.d1pass=0\n"
+                  + "\n"
+                  + "# ------------------------------------\n"
+                  + "# 变焦手感与非线性曲线（18PM 复刻）\n"
+                  + "# 点击倍率切换时使用 16 点非线性平滑曲线（1m 内需配合 CameraTuner HAL 模块）\n"
+                  + "zoom.smoothv2=1\n"
+                  + "# 变焦动画期间临时抬高预览帧率上限到 60fps（实验，默认 0 关闭）\n"
+                  + "zoom.boostfps=0\n"
+                  + "# 拍照取景框锁 30fps（仅拍照模式 163 生效，防止暗光掉到 15fps，默认 1）\n"
+                  + "photo.lock30=1\n"
+                  + "# 变焦盘阻尼模式强制 DYNAMIC（1=开启，默认 1）\n"
+                  + "zoom.damp=1\n"
+                  + "# 滑动变焦节流合并（1=开启，默认 1；间隔毫秒默认 33）\n"
+                  + "zoom.throttle=1\n"
+                  + "zoom.throttle.ms=33\n"
+                  + "# 拍照预览流最大宽度限制（0=不限制，默认 0）\n"
+                  + "photo.preview.maxw=0\n";
 
             java.io.FileWriter fw = new java.io.FileWriter(f);
             fw.write(template);
@@ -2798,8 +3285,38 @@ public class MainHook implements IXposedHookLoadPackage {
                     case "live.supertele":
                         cfgLiveSupTele = "1".equals(v) || "true".equalsIgnoreCase(v);
                         break;
+                    case "hdr.force":
+                        cfgHdrForce = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "smart.scene":
+                        cfgSmartScene = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "zoom.sound.mute":
+                        cfgZoomSoundMute = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
                     case "pixel.fix":
                         cfgPixelFix = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "zoom.damp":
+                        cfgZoomDamp = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "zoom.throttle":
+                        cfgZoomThrottle = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "zoom.throttle.ms":
+                        try { cfgZoomThrottleMs = Long.parseLong(v); } catch (Throwable ignored) {}
+                        break;
+                    case "photo.preview.maxw":
+                        try { cfgPhotoPreviewMaxW = Integer.parseInt(v); } catch (Throwable ignored) {}
+                        break;
+                    case "zoom.smoothv2":
+                        cfgSmoothZoomV2 = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "zoom.boostfps":
+                        cfgZoomBoostFps = "1".equals(v) || "true".equalsIgnoreCase(v);
+                        break;
+                    case "photo.lock30":
+                        cfgPhotoLock30 = "1".equals(v) || "true".equalsIgnoreCase(v);
                         break;
                     case "log.filter":
                         logFilter.clear();

@@ -154,6 +154,7 @@ public final class SmartCompFix {
     private static Object sR0;
 
     private static String sCfgPath;
+    private static volatile boolean sLog = true;
 
     private SmartCompFix() {
     }
@@ -162,6 +163,7 @@ public final class SmartCompFix {
     // 日志
     // ==================================================================
     private static void log(String msg) {
+        if (!sLog) return;
         XposedBridge.log(TAG + ": " + HEAD + msg);
     }
 
@@ -214,7 +216,9 @@ public final class SmartCompFix {
                 String k = t.substring(0, eq).trim();
                 String v = t.substring(eq + 1).trim();
                 try {
-                    if ("ai.smartcomp".equals(k)) {
+                    if ("log".equals(k)) {
+                        sLog = "1".equals(v) || "true".equalsIgnoreCase(v);
+                    } else if ("ai.smartcomp".equals(k)) {
                         sLevel = Integer.parseInt(v);
                     } else if ("ai.smartcomp.submit".equals(k)) {
                         sSubmit = Integer.parseInt(v);

@@ -319,6 +319,7 @@ public class TunerDialog extends Dialog {
     private View makeBtn(Context ctx, String text, boolean primary, boolean bold, View.OnClickListener l) {
         TextView b = new TextView(ctx);
         b.setText(text);
+        b.setSingleLine(true);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         b.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.NORMAL) : Typeface.DEFAULT);
         b.setGravity(Gravity.CENTER);

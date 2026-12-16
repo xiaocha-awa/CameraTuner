@@ -100,15 +100,35 @@ public class Ui {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
 
-        GradientDrawable glass = new GradientDrawable();
-        glass.setColor(MainActivity.C_GLASS);          // 62% 白
+        GradientDrawable glass = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0x8AFFFFFF, 0x62F6F7FB, 0x78FFFFFF});
         glass.setCornerRadius(a.dp(20));
-        glass.setStroke(a.dp(1), 0xB0FFFFFF);          // 56% 白描边
+        glass.setStroke(a.dp(1), 0xB8FFFFFF);
 
         card.setBackground(glass);
-        card.setElevation(a.dp(2));
         card.setClipToOutline(true);
         return card;
+    }
+
+    /** 物理弹簧按压反馈：按下微缩，松手带阻尼回弹（不拦截点击事件） */
+    static void springTap(final View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View view, android.view.MotionEvent ev) {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        view.animate().scaleX(0.965f).scaleY(0.965f).setDuration(90)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                        break;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(1.8f)).start();
+                        break;
+                }
+                return false;
+            }
+        });
     }
 
     /** 强调卡片：带一层极淡的玫红到紫的渐变底（机型预设用）   #新增 */
@@ -116,9 +136,9 @@ public class Ui {
         LinearLayout card = card(a);
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0x1AE0567C, 0x14B96FD6});
+                new int[]{0x2CE0567C, 0x1AB96FD6, 0x22FFFFFF});
         g.setCornerRadius(a.dp(20));
-        g.setStroke(a.dp(1), 0xB0FFFFFF);
+        g.setStroke(a.dp(1), 0xDCFFFFFF);
         card.setBackground(g);
         return card;
     }

@@ -26,11 +26,15 @@ import de.robv.android.xposed.XposedHelpers;
 final class SmartCompProbe {
 
     private static final String TAG = "STProbe";
+    private static volatile boolean sLog = true;
+
+    static void setLogEnabled(boolean enabled) { sLog = enabled; }
 
     private SmartCompProbe() {
     }
 
     private static void log(String msg) {
+        if (!sLog) return;
         Log.i(TAG, msg);
         XposedBridge.log("[" + TAG + "] " + msg);
     }

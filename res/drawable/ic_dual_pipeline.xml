@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启用人像双摄管线：双镜头交叠管线图标，统一 24dp 线条风格 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M9,6.5 A5.5,5.5 0 1,0 9,17.5 A5.5,5.5 0 1,0 9,6.5 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.85"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M15,6.5 A5.5,5.5 0 1,0 15,17.5 A5.5,5.5 0 1,0 15,6.5 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.85"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M9,10.8 A1.2,1.2 0 1,0 9,13.2 A1.2,1.2 0 1,0 9,10.8 Z M15,10.8 A1.2,1.2 0 1,0 15,13.2 A1.2,1.2 0 1,0 15,10.8 Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+</vector>
